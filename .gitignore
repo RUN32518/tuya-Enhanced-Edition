@@ -1,0 +1,8 @@
+# 构建产物和依赖
+*.zip
+*.exe
+*.dll
+node_modules/
+dist/
+.env
+.env.*

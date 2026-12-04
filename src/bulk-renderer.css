@@ -1,0 +1,75 @@
+.MainLayout > .overflow-y-auto {
+  min-height: 0;
+}
+
+.TuyaBatchList {
+  overflow: auto;
+  overflow-anchor: none;
+}
+
+.TuyaBatchList .UUI-Table-Table {
+  display: table;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.TuyaBatchList .UUI-Table-Row {
+  display: table-row;
+  font-size: 14px;
+}
+
+.TuyaBatchList .UUI-Table-HeadCell,
+.TuyaBatchList .UUI-Table-DataCell {
+  display: table-cell;
+  vertical-align: middle;
+}
+
+.TuyaBatchList .UUI-Table-HeadCell {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 36px;
+  background: #f8f9fb;
+}
+
+.TuyaBatchList .TuyaBatchRow {
+  height: 44px;
+  background: #fff;
+}
+
+.TuyaBatchList .TuyaBatchRow[data-stripe='true'] {
+  background: #f3f4f6;
+}
+
+.TuyaBatchList .UUI-Table-DataCell {
+  padding: 0 0.4rem;
+  border: 0;
+}
+
+.TuyaBatchList .COLUMN_status {
+  width: 7%;
+  text-align: center;
+}
+
+.TuyaBatchList .COLUMN_status svg {
+  display: inline-block;
+}
+
+.TuyaBatchList .COLUMN_filename {
+  width: 53%;
+}
+
+.TuyaBatchList .COLUMN_filename.UUI-Table-DataCell > div > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.TuyaBatchList .COLUMN_filename .UUI-Button-Root {
+  flex-shrink: 0;
+}
+
+.TuyaBatchList .TuyaBatchSpacer {
+  padding: 0;
+  border: 0;
+}
