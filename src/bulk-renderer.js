@@ -31,9 +31,9 @@ window.tuyaBatch = (() => {
         const version = this.listVersion;
         mobx.runInAction(() => this.folderImporting.set(true));
         try {
-          const selection = await ipc.send('chooseImageFolder');
-          if (selection && version === this.listVersion) {
-            await this.addTasks(selection.files.map(input => ({ input, folderRoot: selection.root })));
+          const files = await ipc.send('chooseImageFolder');
+          if (files && version === this.listVersion) {
+            await this.addTasks(files);
           }
         } catch (error) {
           console.error(error);
@@ -70,10 +70,12 @@ window.tuyaBatch = (() => {
                   this.rowsByPath.set(file.input, row);
                   newRows.push(row);
                 }
+                row.compressedFilePath = null;
+                row.compressedFileSize = null;
                 row.originalFileSize = size === null ? 0 : size;
                 row.status = size === null ? status.Error : status.Created;
-                row.folderRoot = file.folderRoot || null;
-                const run = { row, folderRoot: row.folderRoot, batchSize: files.length };
+                row.outputSubdirectory = file.outputSubdirectory || '';
+                const run = { row, outputSubdirectory: row.outputSubdirectory, batchSize: files.length };
                 this.latestRuns.set(row, run);
                 if (size === null) {
                   this.activeRows.delete(row);
@@ -125,7 +127,7 @@ window.tuyaBatch = (() => {
           const result = await ipc.send('compress_task', {
             uuid: run.row.uuid,
             input,
-            folderRoot: run.folderRoot,
+            outputSubdirectory: run.outputSubdirectory,
             batchSize: Math.max(run.batchSize, this.queue.size + this.queue.pending),
             settings: {
               width: settings.width || undefined,
@@ -136,6 +138,7 @@ window.tuyaBatch = (() => {
               maxFileSize: settings.compressKind === 'fileSize' ? settings.expectFileSize : undefined,
               outputDir: settings.outputDirKind === 'custom' ? settings.outputDir : undefined,
               outputFileType: settings.outputType,
+              overwriteOriginal: settings.outputDirKind === 'override',
               outputSuffix: settings.outputDirKind === 'override' ? '' : settings.outputSuffix,
             },
           });
@@ -210,7 +213,7 @@ window.tuyaBatch = (() => {
         return this.addTasks(store.tasks.data.map(row => ({
           uuid: row.uuid,
           input: row.originalFilePath,
-          folderRoot: row.folderRoot,
+          outputSubdirectory: row.outputSubdirectory,
         })));
       }
     };

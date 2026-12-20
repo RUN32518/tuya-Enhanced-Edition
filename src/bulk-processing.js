@@ -31,32 +31,58 @@ async function getFileSizes(paths) {
   return sizes;
 }
 
-async function scanImageFolder(root) {
-  const directories = [root];
-  const files = [];
-  let skippedDirectories = 0;
+const pathKey = process.platform === 'win32' ? value => value.toLowerCase() : value => value;
 
-  while (directories.length) {
-    const directory = directories.pop();
-    let entries;
-    try {
-      entries = await fs.promises.readdir(directory, { withFileTypes: true });
-    } catch (error) {
-      if (directory === root) throw error;
-      skippedDirectories++;
-      continue;
+async function scanImageFolders(selectedPaths) {
+  // Scan ancestors first so a folder selected along with its parent is walked once.
+  const roots = Array.from(new Map(selectedPaths.map(folder => {
+    const root = path.resolve(folder);
+    return [pathKey(root), root];
+  })).values()).sort((left, right) => left.length - right.length);
+  const visited = new Set();
+  const unreadable = new Set();
+  const outputNames = new Set();
+  const files = [];
+
+  for (const root of roots) {
+    if (visited.has(pathKey(root))) continue;
+    let outputSubdirectory = '';
+    if (roots.length > 1) {
+      const name = path.basename(root) || '图片';
+      outputSubdirectory = name;
+      for (let suffix = 2; outputNames.has(pathKey(outputSubdirectory)); suffix++) {
+        outputSubdirectory = name + ' (' + suffix + ')';
+      }
+      outputNames.add(pathKey(outputSubdirectory));
     }
 
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        directories.push(path.join(directory, entry.name));
-      } else if (entry.isFile() && imageExtensions.has(path.extname(entry.name).toLowerCase())) {
-        files.push(path.join(directory, entry.name));
+    const directories = [{ directory: root, outputSubdirectory }];
+    while (directories.length) {
+      const current = directories.pop();
+      const key = pathKey(current.directory);
+      if (visited.has(key)) continue;
+      let entries;
+      try {
+        entries = await fs.promises.readdir(current.directory, { withFileTypes: true });
+      } catch {
+        unreadable.add(key);
+        continue;
+      }
+      visited.add(key);
+      unreadable.delete(key);
+
+      for (const entry of entries) {
+        const input = path.join(current.directory, entry.name);
+        if (entry.isDirectory()) {
+          directories.push({ directory: input, outputSubdirectory: path.join(current.outputSubdirectory, entry.name) });
+        } else if (entry.isFile() && imageExtensions.has(path.extname(entry.name).toLowerCase())) {
+          files.push({ input, outputSubdirectory: current.outputSubdirectory });
+        }
       }
     }
   }
 
-  return { root, files, skippedDirectories };
+  return { files, skippedDirectories: unreadable.size };
 }
 
 class CompressionPool {
@@ -68,12 +94,12 @@ class CompressionPool {
 
   submit(job) {
     const settings = { ...job.settings };
-    if (settings.outputDir && job.folderRoot) {
-      const subdirectory = path.relative(job.folderRoot, path.dirname(job.input));
-      if (subdirectory && subdirectory !== '..' && !subdirectory.startsWith('..' + path.sep) && !path.isAbsolute(subdirectory)) {
-        settings.outputDir = path.join(settings.outputDir, subdirectory);
-        settings.createOutputDir = true;
-      }
+    const relativeOutput = job.outputSubdirectory || (job.folderRoot && path.relative(job.folderRoot, path.dirname(job.input)));
+    const subdirectory = relativeOutput ? path.normalize(relativeOutput) : '';
+    if (settings.outputDir && subdirectory && subdirectory !== '.' && subdirectory !== '..' &&
+      !subdirectory.startsWith('..' + path.sep) && !path.isAbsolute(subdirectory)) {
+      settings.outputDir = path.join(settings.outputDir, subdirectory);
+      settings.createOutputDir = true;
     }
     settings.outputDir = settings.outputDir || path.dirname(job.input);
     // A PNG encoder gets extra threads for a small batch. For large batches,
@@ -156,41 +182,30 @@ function registerBatchHandlers(ipc, { app, BrowserWindow, dialog }) {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const parent = owner ? [owner] : [];
     const selection = await dialog.showOpenDialog(...parent, {
-      title: '选择要导入的文件夹',
+      title: '选择要导入的文件夹（可多选）',
       buttonLabel: '导入图片',
-      properties: ['openDirectory'],
+      properties: ['openDirectory', 'multiSelections'],
     });
     if (selection.canceled || !selection.filePaths.length) return null;
 
-    let result;
-    try {
-      result = await scanImageFolder(selection.filePaths[0]);
-    } catch (error) {
-      await dialog.showMessageBox(...parent, {
-        type: 'error',
-        message: '无法读取所选文件夹',
-        detail: error.message,
-      });
-      return null;
-    }
-
+    const result = await scanImageFolders(selection.filePaths);
     const skipped = result.skippedDirectories;
     if (!result.files.length) {
       await dialog.showMessageBox(...parent, {
-        type: 'info',
+        type: skipped ? 'warning' : 'info',
         message: '没有找到可导入的图片',
-        detail: '支持 JPG、PNG、GIF 和 SVG。' + (skipped ? `有 ${skipped} 个子文件夹无法读取。` : ''),
+        detail: '支持 JPG、PNG、GIF 和 SVG。' + (skipped ? `有 ${skipped} 个文件夹无法读取。` : ''),
       });
       return null;
     }
     if (skipped) {
       dialog.showMessageBox(...parent, {
         type: 'warning',
-        message: `已跳过 ${skipped} 个无法读取的子文件夹`,
+        message: `已跳过 ${skipped} 个无法读取的文件夹`,
         detail: `其余 ${result.files.length} 张图片将正常导入。`,
       }).catch(error => console.error(error));
     }
-    return { root: result.root, files: result.files };
+    return result.files;
   });
   ipc.on('compress_task', job => pool.submit(job));
   ipc.on('setDockTitle', (count, bounce) => {
